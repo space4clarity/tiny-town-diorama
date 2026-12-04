@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tiny Town Diorama</title>
+<style>
+  :root { --bg:#1c1a24; --panel:#2a2633; --panel2:#352f40; --ink:#f3e9d8; --dim:#a99fb4; --acc:#e8b04a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font: 13px/1.3 "Segoe UI", system-ui, sans-serif; overflow:hidden; user-select:none; }
+  #app { display:flex; height:100%; }
+  #side { width:272px; background:var(--panel); display:flex; flex-direction:column; border-right:2px solid #000; }
+  #side h1 { margin:0; padding:12px 14px 6px; font-size:17px; letter-spacing:.5px; color:var(--acc); }
+  #side .sub { padding:0 14px 10px; color:var(--dim); font-size:12px; }
+  #tabs { display:flex; flex-wrap:wrap; gap:4px; padding:0 10px 8px; }
+  #tabs button, #tools button, .bar button { background:var(--panel2); color:var(--ink); border:1px solid #000;
+    border-bottom-width:3px; border-radius:6px; padding:5px 9px; cursor:pointer; font:inherit; }
+  #tabs button.on, #tools button.on, .bar button.on { background:var(--acc); color:#2a1a08; }
+  #tabs button:hover, #tools button:hover, .bar button:hover { filter:brightness(1.15); }
+  #tools { display:flex; gap:4px; padding:0 10px 8px; }
+  #grid { flex:1; overflow-y:auto; padding:4px 10px 12px; display:grid; grid-template-columns:repeat(3, 1fr);
+    gap:6px; align-content:start; }
+  .item { background:#3d364a; border:1px solid #000; border-bottom-width:3px; border-radius:6px; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; padding:4px 2px 3px; }
+  .item:hover { background:#4a425a; }
+  .item.on { outline:2px solid var(--acc); background:#55496a; }
+  .item canvas { width:72px; height:64px; image-rendering:pixelated; }
+  .item span { font-size:10.5px; color:var(--dim); text-align:center; margin-top:2px; }
+  .swatch { width:72px; height:40px; border-radius:4px; border:1px solid #000; image-rendering:pixelated; }
+  #brush { padding:4px 10px 10px; color:var(--dim); display:none; }
+  #main { flex:1; position:relative; }
+  canvas#view { position:absolute; inset:0; width:100%; height:100%; image-rendering:pixelated; cursor:default; }
+  .bar { position:absolute; top:10px; left:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap; pointer-events:none; }
+  .bar > * { pointer-events:auto; }
+  .bar .sp { flex:1; }
+  #hint { position:absolute; bottom:10px; left:10px; right:10px; color:var(--dim); font-size:12px; pointer-events:none;
+    text-shadow:0 1px 0 #000; }
+  #count { color:var(--dim); align-self:center; padding:0 6px; text-shadow:0 1px 0 #000; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h1>Tiny Town Diorama</h1>
+    <div class="sub">Pick something, then click the board to place it.</div>
+    <div id="tools">
+      <button id="tSelect" class="on" title="Select / move (Esc)">Select</button>
+      <button id="tErase" title="Click things to remove them (E)">Eraser</button>
+    </div>
+    <div id="tabs"></div>
+    <div id="brush">Brush size:
+      <button data-b="1">1</button><button data-b="2" class="on">2</button><button data-b="3">3</button><button data-b="5">5</button>
+    </div>
+    <div id="grid"></div>
+  </div>
+  <div id="main">
+    <canvas id="view"></canvas>
+    <div class="bar">
+      <button id="bUndo" title="Ctrl+Z">Undo</button>
+      <button id="bRedo" title="Ctrl+Y">Redo</button>
+      <button id="bTime" title="N">Day</button>
+      <button id="bGrid" title="G">Grid</button>
+      <button id="bFit" title="F">Fit</button>
+      <span class="sp"></span>
+      <span id="count"></span>
+      <button id="bNew" title="Start over with an empty board">New</button>
+      <button id="bDemo" title="Load the sample town">Sample</button>
+      <button id="bExport" title="Save the board as a PNG">Export PNG</button>
+    </div>
+    <div id="hint"></div>
+  </div>
+</div>
+<script>
+"use strict";
+const META = __ATLAS_META__;
+const atlas = new Image();
+atlas.src = "data:image/png;base64,__ATLAS_PNG__";
+
+// ------------------------------------------------------------------ palette
+const hx = s => [parseInt(s.slice(0,2),16), parseInt(s.slice(2,4),16), parseInt(s.slice(4,6),16)];
+const R = (...a) => a.map(hx);
+const GRASS = R("2a5232","3e6c36","4e803e","62944a","88b45e");
+const DIRT  = R("4a3020","7a5636","9a7048","b48a5a","d0a874");
+const COB   = R("3e3640","6e6670","8e8690","aea6a8","d0c8c4");
+const WATER = R("16294a","245080","3a70a4","5c9cca","b4e0f4");
+const SOIL  = R("2e1a12","4e2e1e","64402a","7a5236","946a46");
+const SAND  = R("6a5034","b8986a","d4b682","e6cc9a","f6e4bc");
+const WOODC = R("2e1a10","5c3a22","7e5230","a06a3e","c48a52");
+const FLOWERS = R("fff4e0","f6d24a","f08aa0","b4a0f0");
+const GROUND = [
+  {id:0, name:"Grass"}, {id:1, name:"Dirt path"}, {id:2, name:"Cobblestone"},
+  {id:3, name:"Water"}, {id:4, name:"Tilled soil"}, {id:5, name:"Sand"},
+];
+
+// ------------------------------------------------------------------ board
+const CELL = 8, BW = 96, BH = 76, PW = BW * CELL, PH = BH * CELL, FACE = 30;
+let grid = new Uint8Array(BW * BH);
+let items = [];          // {id, x, y}  x = foot centre, y = foot line
+let uid = 1;
+
+// deterministic noise
+function hash(x, y, s = 0) {
+  let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177 | 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, sc, s) {
+  const gx = Math.floor(x / sc), gy = Math.floor(y / sc), fx = x / sc - gx, fy = y / sc - gy;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash(gx, gy, s), b = hash(gx + 1, gy, s), c = hash(gx, gy + 1, s), d = hash(gx + 1, gy + 1, s);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+const NLO = new Float32Array(PW * PH), NMID = new Float32Array(PW * PH), NW = new Float32Array(PW * PH);
+for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+  const i = y * PW + x;
+  NLO[i] = vnoise(x, y, 40, 1) * 0.65 + vnoise(x, y, 17, 2) * 0.35;
+  NMID[i] = vnoise(x, y, 5, 3);
+  NW[i] = hash(x, y, 4);
+}
+
+const groundCv = document.createElement("canvas"); groundCv.width = PW; groundCv.height = PH;
+const gctx = groundCv.getContext("2d");
+const gimg = gctx.createImageData(PW, PH);
+const faceCv = document.createElement("canvas"); faceCv.width = PW + 2; faceCv.height = FACE;
+const fctx = faceCv.getContext("2d");
+
+const cellAt = (cx, cy) => (cx < 0 || cy < 0 || cx >= BW || cy >= BH) ? -1 : grid[cy * BW + cx];
+
+// distance (px) from pixel to nearest neighbouring cell matching pred
+function edgeDist(cx, cy, lx, ly, pred) {
+  let best = 99;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue;
+    const t = cellAt(cx + dx, cy + dy);
+    if (t < 0 || !pred(t)) continue;
+    const ex = dx < 0 ? lx + 0.5 : dx > 0 ? CELL - lx - 0.5 : 0;
+    const ey = dy < 0 ? ly + 0.5 : dy > 0 ? CELL - ly - 0.5 : 0;
+    const d = dx && dy ? Math.hypot(ex, ey) : Math.max(ex, ey);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function pixelColor(x, y) {
+  const cx = (x / CELL) | 0, cy = (y / CELL) | 0, lx = x % CELL, ly = y % CELL;
+  const t = grid[cy * BW + cx], i = y * PW + x;
+  const wob = (NMID[i] - 0.5) * 2.2 + (NW[i] - 0.5) * 0.8;
+  if (t === 0 || t === 5) {
+    const dw = edgeDist(cx, cy, lx, ly, k => k === 3) + wob;
+    if (t === 0) {
+      if (dw < 1.6) return DIRT[2];
+      if (dw < 3.4) return SAND[2];
+      const f = NLO[i] * 1.6 + NMID[i] * 0.5 + NW[i] * 0.35;
+      let c = f < 0.95 ? GRASS[1] : f < 1.35 ? GRASS[2] : GRASS[3];
+      if (f > 1.62 && NW[i] < 0.3) c = GRASS[4];
+      const de = edgeDist(cx, cy, lx, ly, k => k === 1 || k === 2 || k === 4) + wob;
+      if (de < 1.2) c = GRASS[1];
+      return c;
+    }
+    if (dw < 1.6) return SAND[1];
+    const f = NMID[i] + NW[i] * 0.5;
+    return f > 1.15 ? SAND[4] : f < 0.45 ? SAND[2] : SAND[3];
+  }
+  const de = edgeDist(cx, cy, lx, ly, k => k !== t && !(t === 3 && k === -1)) + wob;
+  if (t === 1) {
+    if (de < 1.6) return DIRT[1];
+    if (de < 3) return DIRT[2];
+    if (NW[i] > 0.985 && y + 1 < PH) return DIRT[4];
+    if (NW[i - PW] > 0.985) return DIRT[1];
+    const f = NMID[i] + NW[i] * 0.45;
+    return f > 1.08 ? DIRT[4] : f < 0.42 ? DIRT[2] : DIRT[3];
+  }
+  if (t === 2) {
+    if (de < 1.4) return COB[1];
+    if (de < 2.4) return COB[3];
+    const row = (y / 6) | 0, sx = (x + (row % 2) * 4) % 8, sy = y % 6;
+    const stone = (((x + (row % 2) * 4) >> 3) * 7 + row * 13) % 5;
+    if (sx === 0 || sy === 0) return COB[1];
+    if (sx === 7 || sy === 5) return stone ? COB[2] : COB[1];
+    if (sx === 1 || sy === 1) return stone % 2 === 0 ? COB[4] : COB[3];
+    return stone === 0 || stone === 2 ? COB[3] : COB[2];
+  }
+  if (t === 3) {
+    if (de < 1.6) return DIRT[0];
+    if (de < 3.2) return WATER[3];
+    const dd = edgeDist(cx, cy, lx, ly, k => k !== 3) + (NMID[i] - 0.5) * 3;
+    return dd > 9 ? WATER[1] : WATER[2];
+  }
+  if (t === 4) {
+    if (de < 1.4) return SOIL[0];
+    const k = y % 5;
+    if (k === 0) return SOIL[0];
+    if (k === 1) return SOIL[4];
+    return NW[i] > 0.8 ? SOIL[3] : SOIL[2];
+  }
+  return [255, 0, 255];
+}
+
+function renderGround(x0 = 0, y0 = 0, x1 = PW, y1 = PH) {
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(PW, x1); y1 = Math.min(PH, y1);
+  const d = gimg.data;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const c = pixelColor(x, y), o = (y * PW + x) * 4;
+    d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+  }
+  // grass tufts + tiny flowers (decorations whose anchor falls in the region)
+  for (let y = Math.max(2, y0 - 3); y < Math.min(PH - 1, y1 + 3); y++)
+    for (let x = Math.max(2, x0 - 3); x < Math.min(PW - 3, x1 + 3); x++) {
+      const h = hash(x, y, 9);
+      if (h > 0.0045) continue;
+      const ok = (px, py) => grid[((py / CELL) | 0) * BW + ((px / CELL) | 0)] === 0 &&
+        edgeDist((px / CELL) | 0, (py / CELL) | 0, px % CELL, py % CELL, k => k !== 0) > 3;
+      if (!ok(x, y) || !ok(x + 2, y - 2) || !ok(x - 1, y - 2)) continue;
+      const put = (px, py, c) => { if (px < x0 || py < y0 || px >= x1 || py >= y1) return;
+        const o = (py * PW + px) * 4; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; };
+      if (h < 0.0011) { const c = FLOWERS[(h * 1e6 | 0) % 4]; put(x, y, c); put(x, y + 1, GRASS[0]); continue; }
+      [[0,0,1],[1,0,1],[-1,-1,3],[0,-1,2],[2,-1,3],[-1,-2,4],[2,-2,4],[0,-2,3]]
+        .forEach(([ox, oy, k]) => put(x + ox, y + oy, GRASS[k]));
+    }
+  gctx.putImageData(gimg, 0, 0, x0, y0, x1 - x0, y1 - y0);
+}
+
+function renderFace() {
+  const img = fctx.createImageData(PW + 2, FACE), d = img.data;
+  const put = (x, y, c) => { const o = (y * (PW + 2) + x) * 4; d[o] = c[0]; d[o+1] = c[1]; d[o+2] = c[2]; d[o+3] = 255; };
+  for (let x = 0; x < PW + 2; x++) {
+    const t = cellAt(Math.min(BW - 1, Math.max(0, ((x - 1) / CELL) | 0)), BH - 1);
+    for (let y = 0; y < FACE; y++) {
+      let c;
+      const n = hash(x, y, 21);
+      if (x === 0 || x === PW + 1 || y === FACE - 1) c = WOODC[0];
+      else if (y >= FACE - 8) {                                  // wooden plinth
+        c = y === FACE - 8 ? WOODC[4] : y === FACE - 7 ? WOODC[3] : (x % 48 === 0 ? WOODC[0] : n < 0.15 ? WOODC[1] : WOODC[2]);
+        if (y === FACE - 2) c = WOODC[1];
+      } else if (t === 3 && y < 7) {                              // water edge
+        c = y === 0 ? WATER[3] : y < 4 ? WATER[2] : WATER[1];
+      } else if (y < 2) {                                          // top lip
+        c = t === 0 ? GRASS[1] : t === 2 ? COB[1] : t === 5 ? SAND[1] : DIRT[1];
+        if (t === 0 && y === 1 && n < 0.35) c = GRASS[0];
+      } else {                                                     // soil strata
+        const band = Math.floor((y + Math.sin(x * 0.07) * 1.5 + vnoise(x, 0, 30, 7) * 3) / 5);
+        c = [DIRT[2], DIRT[1], SOIL[2], DIRT[1], SOIL[1]][band % 5];
+        if (n > 0.965) c = SAND[3];                                // pebbles
+        else if (n < 0.04) c = SOIL[0];
+        if (y === 2) c = DIRT[0];
+      }
+      put(x, y, c);
+    }
+    if (t === 0 && hash(x, 0, 22) < 0.25) { put(x, 2, GRASS[2]); if (hash(x, 1, 22) < 0.4) put(x, 3, GRASS[1]); }
+  }
+  fctx.putImageData(img, 0, 0);
+}
+
+// ------------------------------------------------------------------ sprites
+const byId = {};
+META.forEach(m => byId[m.id] = m);
+let alphaData = null;
+const outlineCache = {};
+function outlineOf(m) {
+  if (outlineCache[m.id]) return outlineCache[m.id];
+  const [sx, sy, w, h] = m.s, c = document.createElement("canvas");
+  c.width = w + 2; c.height = h + 2;
+  const x = c.getContext("2d");
+  for (const [ox, oy] of [[0,1],[2,1],[1,0],[1,2]]) x.drawImage(atlas, sx, sy, w, h, ox, oy, w, h);
+  x.globalCompositeOperation = "source-in"; x.fillStyle = "#ffe9a0"; x.fillRect(0, 0, w + 2, h + 2);
+  return outlineCache[m.id] = c;
+}
+function hitTest(wx, wy) {
+  const sorted = [...items].sort((a, b) => b.y - a.y || b.x - a.x);
+  for (const it of sorted) {
+    const m = byId[it.id], [sx, sy, w, h] = m.s;
+    const lx = Math.floor(wx - (it.x - (w >> 1))), ly = Math.floor(wy - (it.y - h));
+    if (lx < 0 || ly < 0 || lx >= w || ly >= h) continue;
+    if (alphaData[((sy + ly) * atlas.width + sx + lx) * 4 + 3] > 0) return it;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ view / state
+const view = document.getElementById("view"), ctx = view.getContext("2d");
+let scale = 2, ox = 0, oy = 0, showGrid = false, timeOfDay = 0;
+let tool = "select", placeId = null, paintType = 0, brush = 2;
+let selected = null, hover = null, drag = null, panning = null, painting = false, spaceDown = false;
+let mouse = {x: 0, y: 0, wx: 0, wy: 0, in: false};
+const undoStack = [], redoStack = [];
+
+const snapshot = () => JSON.stringify({g: Array.from(grid), i: items});
+function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 120) undoStack.shift(); redoStack.length = 0; }
+function restore(s) {
+  const o = JSON.parse(s); grid = Uint8Array.from(o.g); items = o.i;
+  uid = items.reduce((a, b) => Math.max(a, b.uid || 0), 0) + 1;
+  selected = null; renderGround(); renderFace(); save();
+}
+function undo() { if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); }
+function redo() { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); }
+function save() {
+  try { localStorage.setItem("tinyTownDiorama", JSON.stringify({v: 1, g: Array.from(grid), i: items})); } catch (e) {}
+  document.getElementById("count").textContent = items.length + " pieces";
+}
+
+function fit() {
+  const W = view.clientWidth, H = view.clientHeight;
+  scale = Math.max(1, Math.min(6, Math.floor(4 * Math.min((W - 40) / (PW + 24), (H - 90) / (PH + FACE + 40))) / 4));
+  ox = Math.round((W - PW * scale) / 2);
+  oy = Math.round((H - (PH + FACE) * scale) / 2 + 14);
+}
+function resize() {
+  const dpr = 1;
+  view.width = view.clientWidth * dpr; view.height = view.clientHeight * dpr;
+}
+const toWorld = (sx, sy) => [(sx - ox) / scale, (sy - oy) / scale];
+const onBoard = (wx, wy) => wx >= 0 && wy >= 0 && wx < PW && wy < PH;
+
+// ------------------------------------------------------------------ drawing
+const TINT = [null, "rgb(255,196,150)", "rgb(78,86,150)"];
+const TIME_NAMES = ["Day", "Dusk", "Night"];
+function drawItem(c, it, alpha = 1, part = "s") {
+  const m = byId[it.id], r = m[part];
+  if (!r) return;
+  const [sx, sy, w, h] = r, sw = m.s[2], sh = m.s[3];
+  c.globalAlpha = alpha;
+  c.drawImage(atlas, sx, sy, w, h, Math.round(it.x - (sw >> 1)), Math.round(it.y - sh), w, h);
+  c.globalAlpha = 1;
+}
+
+function drawScene(c, t, forExport) {
+  // board drop shadow + face
+  c.fillStyle = "rgba(0,0,0,0.28)";
+  c.beginPath(); c.ellipse(PW / 2, PH + FACE + 6, PW * 0.55, 18, 0, 0, Math.PI * 2); c.fill();
+  c.drawImage(faceCv, -1, PH);
+  c.drawImage(groundCv, 0, 0);
+  // water sparkle
+  const tt = t / 1000;
+  c.fillStyle = "rgba(220,244,255,0.9)";
+  for (let k = 0; k < 220; k++) {
+    const x = (hash(k, 1, 31) * PW) | 0, y = (hash(k, 2, 31) * PH) | 0;
+    if (grid[((y / CELL) | 0) * BW + ((x / CELL) | 0)] !== 3) continue;
+    const ph = (tt * 0.6 + hash(k, 3, 31)) % 1;
+    if (ph < 0.55) c.fillRect(x + Math.round(ph * 6), y, ph < 0.3 ? 3 : 2, 1);
+  }
+  // shadows (clipped to the board top)
+  c.save(); c.beginPath(); c.rect(0, 0, PW, PH); c.clip();
+  for (const it of items) drawItem(c, it, 1, "d");
+  c.restore();
+  // sprites, back to front
+  const list = [...items];
+  if (!forExport && tool === "place" && placeId && mouse.in) {
+    const m = byId[placeId];
+    list.push({id: placeId, x: snapX(mouse.wx), y: snapY(mouse.wy), ghost: true});
+  }
+  list.sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const it of list) {
+    if (it.ghost) {
+      drawItem(c, it, 0.35, "d");
+      drawItem(c, it, onBoard(it.x, it.y - 1) ? 0.7 : 0.3);
+      continue;
+    }
+    if (!forExport && (it === selected || (it === hover && tool !== "place"))) {
+      const m = byId[it.id], o = outlineOf(m);
+      c.globalAlpha = it === selected ? 1 : 0.6;
+      if (tool === "erase" && it === hover) c.filter = "hue-rotate(-60deg) saturate(3)";
+      c.drawImage(o, Math.round(it.x - (m.s[2] >> 1)) - 1, Math.round(it.y - m.s[3]) - 1);
+      c.filter = "none"; c.globalAlpha = 1;
+    }
+    drawItem(c, it);
+  }
+  // time of day
+  if (timeOfDay) {
+    c.save();
+    c.globalCompositeOperation = "multiply";
+    c.fillStyle = TINT[timeOfDay];
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.restore();
+    c.globalCompositeOperation = "source-over";
+    const glowA = timeOfDay === 2 ? 1 : 0.55;
+    for (const it of list) {
+      if (it.ghost) continue;
+      const m = byId[it.id];
+      if (m.g) drawItem(c, it, glowA * 0.9, "g");
+      for (const [lx, ly, r] of m.lights) {
+        const gx = it.x - (m.s[2] >> 1) + lx, gy = it.y - m.s[3] + ly, rr = r * (timeOfDay === 2 ? 2.2 : 1.5);
+        const g = c.createRadialGradient(gx, gy, 0, gx, gy, rr);
+        g.addColorStop(0, `rgba(255,200,110,${0.5 * glowA})`);
+        g.addColorStop(1, "rgba(255,200,110,0)");
+        c.globalCompositeOperation = "lighter";
+        c.fillStyle = g; c.fillRect(gx - rr, gy - rr, rr * 2, rr * 2);
+        c.globalCompositeOperation = "source-over";
+      }
+    }
+    c.restore();
+  }
+}
+
+function frame(t) {
+  const W = view.width, H = view.height;
+  const sky = timeOfDay === 2 ? ["#141826", "#262a44"] : timeOfDay === 1 ? ["#3a2a3e", "#7a5a5e"] : ["#25303c", "#3c5060"];
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, sky[0]); bg.addColorStop(1, sky[1]);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(scale, 0, 0, scale, ox, oy);
+  drawScene(ctx, t, false);
+  if (showGrid) {
+    ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.lineWidth = 1 / scale;
+    ctx.beginPath();
+    for (let x = 0; x <= PW; x += 16) { ctx.moveTo(x, 0); ctx.lineTo(x, PH); }
+    for (let y = 0; y <= PH; y += 16) { ctx.moveTo(0, y); ctx.lineTo(PW, y); }
+    ctx.stroke();
+  }
+  if (tool === "paint" && mouse.in) {
+    const [cx, cy] = [Math.floor(mouse.wx / CELL), Math.floor(mouse.wy / CELL)], r = brush - 1;
+    ctx.strokeStyle = "rgba(255,233,160,0.9)"; ctx.lineWidth = 1 / scale;
+    ctx.strokeRect((cx - Math.floor(r / 2)) * CELL, (cy - Math.floor(r / 2)) * CELL, brush * CELL, brush * CELL);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ------------------------------------------------------------------ editing
+const snapX = v => Math.round(v / 2) * 2, snapY = v => Math.round(v / 2) * 2;
+function paintAt(wx, wy) {
+  const cx = Math.floor(wx / CELL), cy = Math.floor(wy / CELL), r0 = Math.floor((brush - 1) / 2);
+  let changed = false;
+  for (let y = cy - r0; y < cy - r0 + brush; y++) for (let x = cx - r0; x < cx - r0 + brush; x++) {
+    if (x < 0 || y < 0 || x >= BW || y >= BH) continue;
+    if (brush >= 3 && (x === cx - r0 || x === cx - r0 + brush - 1) && (y === cy - r0 || y === cy - r0 + brush - 1) && brush > 3) continue;
+    if (grid[y * BW + x] !== paintType) { grid[y * BW + x] = paintType; changed = true; }
+  }
+  if (changed) {
+    renderGround((cx - r0 - 2) * CELL, (cy - r0 - 2) * CELL, (cx - r0 + brush + 2) * CELL, (cy - r0 + brush + 2) * CELL);
+    if (cy - r0 + brush >= BH - 1) renderFace();
+  }
+}
+
+view.addEventListener("contextmenu", e => e.preventDefault());
+view.addEventListener("mousemove", e => {
+  const rct = view.getBoundingClientRect();
+  mouse.x = e.clientX - rct.left; mouse.y = e.clientY - rct.top; mouse.in = true;
+  [mouse.wx, mouse.wy] = toWorld(mouse.x, mouse.y);
+  if (panning) { ox = panning.ox + (e.clientX - panning.x); oy = panning.oy + (e.clientY - panning.y); return; }
+  if (drag) { drag.it.x = snapX(mouse.wx + drag.dx); drag.it.y = snapY(mouse.wy + drag.dy); drag.moved = true; return; }
+  if (painting) { paintAt(mouse.wx, mouse.wy); return; }
+  hover = (tool === "select" || tool === "erase") ? hitTest(mouse.wx, mouse.wy) : null;
+  view.style.cursor = spaceDown ? "grab" : tool === "paint" ? "crosshair" : hover ? (tool === "erase" ? "not-allowed" : "move") : "default";
+});
+view.addEventListener("mouseleave", () => { mouse.in = false; hover = null; });
+view.addEventListener("mousedown", e => {
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    panning = {x: e.clientX, y: e.clientY, ox, oy}; view.style.cursor = "grabbing"; e.preventDefault(); return;
+  }
+  const [wx, wy] = [mouse.wx, mouse.wy];
+  if (e.button === 2) {                                      // right click: remove / cancel
+    if (tool === "place" || tool === "paint") { setTool("select"); return; }
+    const it = hitTest(wx, wy);
+    if (it) { pushUndo(); items = items.filter(o => o !== it); if (selected === it) selected = null; hover = null; save(); }
+    return;
+  }
+  if (tool === "place") {
+    if (!onBoard(wx, wy - 1)) return;
+    pushUndo();
+    items.push({id: placeId, x: snapX(wx), y: snapY(wy), uid: uid++}); save();
+    return;
+  }
+  if (tool === "paint") { if (!onBoard(wx, wy)) return; pushUndo(); painting = true; paintAt(wx, wy); return; }
+  if (tool === "erase") {
+    const it = hitTest(wx, wy);
+    if (it) { pushUndo(); items = items.filter(o => o !== it); hover = null; save(); }
+    return;
+  }
+  const it = hitTest(wx, wy);
+  selected = it;
+  if (it) { drag = {it, dx: it.x - wx, dy: it.y - wy, moved: false, before: snapshot()}; }
+});
+window.addEventListener("mouseup", () => {
+  if (drag) {
+    if (drag.moved) {
+      if (!onBoard(drag.it.x, drag.it.y - 1)) { restore(drag.before); }
+      else { undoStack.push(drag.before); redoStack.length = 0; save(); }
+    }
+    drag = null;
+  }
+  if (painting) { painting = false; renderFace(); save(); }
+  panning = null;
+});
+view.addEventListener("wheel", e => {
+  e.preventDefault();
+  const ns = Math.max(0.75, Math.min(8, scale + (e.deltaY < 0 ? 0.25 : -0.25)));
+  if (ns === scale) return;
+  const [wx, wy] = toWorld(mouse.x, mouse.y);
+  scale = ns; ox = Math.round(mouse.x - wx * scale); oy = Math.round(mouse.y - wy * scale);
+}, {passive: false});
+window.addEventListener("keydown", e => {
+  if (e.code === "Space") { spaceDown = true; view.style.cursor = "grab"; e.preventDefault(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.shiftKey ? redo() : undo(); e.preventDefault(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { redo(); e.preventDefault(); return; }
+  if (e.key === "Escape") setTool("select");
+  if ((e.key === "Delete" || e.key === "Backspace") && selected) {
+    pushUndo(); items = items.filter(o => o !== selected); selected = null; save();
+  }
+  if (e.key === "g" || e.key === "G") toggleGrid();
+  if (e.key === "n" || e.key === "N") cycleTime();
+  if (e.key === "f" || e.key === "F") fit();
+  if (e.key === "e" || e.key === "E") setTool("erase");
+  const pan = 40;
+  if (e.key === "ArrowLeft") ox += pan; if (e.key === "ArrowRight") ox -= pan;
+  if (e.key === "ArrowUp") oy += pan; if (e.key === "ArrowDown") oy -= pan;
+});
+window.addEventListener("keyup", e => { if (e.code === "Space") { spaceDown = false; view.style.cursor = "default"; } });
+
+// ------------------------------------------------------------------ UI
+const CATS = ["Buildings", "Houses", "Props", "Farm", "Nature", "Ground"];
+let curCat = "Houses";
+const tabsEl = document.getElementById("tabs"), gridEl = document.getElementById("grid"), hintEl = document.getElementById("hint");
+function setHint() {
+  hintEl.textContent = tool === "place" ? `Placing ${byId[placeId].name}: click to place (keeps going), right-click or Esc to stop.`
+    : tool === "paint" ? `Painting ${GROUND[paintType].name}: click and drag. Right-click or Esc to stop.`
+    : tool === "erase" ? "Eraser: click a piece to remove it. Esc to go back to Select."
+    : "Drag pieces to move · Right-click or Delete removes · Scroll to zoom · Space/middle-drag to pan · N = time of day · Ctrl+Z undo";
+}
+function setTool(t, arg) {
+  tool = t;
+  placeId = t === "place" ? arg : null;
+  if (t === "paint") paintType = arg;
+  document.getElementById("tSelect").classList.toggle("on", t === "select");
+  document.getElementById("tErase").classList.toggle("on", t === "erase");
+  gridEl.querySelectorAll(".item").forEach(el => el.classList.toggle("on",
+    (t === "place" && el.dataset.id === arg) || (t === "paint" && el.dataset.g == String(arg))));
+  if (t !== "select") selected = null;
+  setHint();
+}
+function buildTabs() {
+  tabsEl.innerHTML = "";
+  CATS.forEach(c => {
+    const b = document.createElement("button"); b.textContent = c; b.className = c === curCat ? "on" : "";
+    b.onclick = () => { curCat = c; buildTabs(); buildGrid(); };
+    tabsEl.appendChild(b);
+  });
+  document.getElementById("brush").style.display = curCat === "Ground" ? "block" : "none";
+}
+function swatch(type) {
+  const c = document.createElement("canvas"); c.width = 36; c.height = 20; c.className = "swatch";
+  const x = c.getContext("2d"), im = x.createImageData(36, 20);
+  const save_ = grid; grid = new Uint8Array(BW * BH).fill(type);
+  for (let y = 0; y < 20; y++) for (let xx = 0; xx < 36; xx++) {
+    const col = pixelColor(xx + 24, y + 24), o = (y * 36 + xx) * 4;
+    im.data[o] = col[0]; im.data[o+1] = col[1]; im.data[o+2] = col[2]; im.data[o+3] = 255;
+  }
+  grid = save_;
+  x.putImageData(im, 0, 0);
+  return c;
+}
+function buildGrid() {
+  gridEl.innerHTML = "";
+  if (curCat === "Ground") {
+    GROUND.forEach(g => {
+      const el = document.createElement("div"); el.className = "item"; el.dataset.g = g.id;
+      el.appendChild(swatch(g.id));
+      const s = document.createElement("span"); s.textContent = g.name; el.appendChild(s);
+      el.onclick = () => setTool("paint", g.id);
+      gridEl.appendChild(el);
+    });
+  } else {
+    META.filter(m => m.cat === curCat).forEach(m => {
+      const el = document.createElement("div"); el.className = "item"; el.dataset.id = m.id;
+      const c = document.createElement("canvas"); c.width = 72; c.height = 64;
+      const x = c.getContext("2d"); x.imageSmoothingEnabled = false;
+      const [sx, sy, w, h] = m.s, k = Math.min(72 / w, 64 / h, 2);
+      const dw = Math.round(w * k), dh = Math.round(h * k);
+      x.drawImage(atlas, sx, sy, w, h, (72 - dw) >> 1, 64 - dh, dw, dh);
+      el.appendChild(c);
+      const s = document.createElement("span"); s.textContent = m.name; el.appendChild(s);
+      el.onclick = () => setTool("place", m.id);
+      gridEl.appendChild(el);
+    });
+  }
+  setTool(tool, tool === "place" ? placeId : tool === "paint" ? paintType : undefined);
+}
+document.querySelectorAll("#brush button").forEach(b => b.onclick = () => {
+  brush = +b.dataset.b;
+  document.querySelectorAll("#brush button").forEach(o => o.classList.toggle("on", o === b));
+});
+document.getElementById("tSelect").onclick = () => setTool("select");
+document.getElementById("tErase").onclick = () => setTool("erase");
+document.getElementById("bUndo").onclick = undo;
+document.getElementById("bRedo").onclick = redo;
+function cycleTime() { timeOfDay = (timeOfDay + 1) % 3; document.getElementById("bTime").textContent = TIME_NAMES[timeOfDay]; }
+function toggleGrid() { showGrid = !showGrid; document.getElementById("bGrid").classList.toggle("on", showGrid); }
+document.getElementById("bTime").onclick = cycleTime;
+document.getElementById("bGrid").onclick = toggleGrid;
+document.getElementById("bFit").onclick = fit;
+document.getElementById("bNew").onclick = () => {
+  if (!confirm("Clear the board? (You can still Undo.)")) return;
+  pushUndo(); grid.fill(0); items = []; selected = null; renderGround(); renderFace(); save();
+};
+document.getElementById("bDemo").onclick = () => { pushUndo(); demo(); };
+document.getElementById("bExport").onclick = () => {
+  const k = 2, pad = 24, c = document.createElement("canvas");
+  c.width = (PW + pad * 2) * k; c.height = (PH + FACE + pad * 2 + 160) * k;
+  const x = c.getContext("2d"); x.imageSmoothingEnabled = false;
+  x.fillStyle = "#2c3644"; x.fillRect(0, 0, c.width, c.height);
+  x.setTransform(k, 0, 0, k, pad * k, (pad + 160) * k);
+  drawScene(x, performance.now(), true);
+  c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "diorama.png"; a.click(); });
+};
+
+// ------------------------------------------------------------------ sample town
+function rectCells(x0, y0, x1, y1, t) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (x >= 0 && y >= 0 && x < BW && y < BH) grid[y * BW + x] = t; }
+function demo() {
+  grid.fill(0); items = []; selected = null;
+  rectCells(0, 25, 95, 27, 1);                 // main street
+  rectCells(0, 50, 95, 52, 1);                 // lower lane
+  rectCells(41, 28, 55, 49, 2);                // market plaza
+  rectCells(10, 28, 11, 49, 1); rectCells(31, 28, 32, 49, 1); rectCells(77, 28, 78, 49, 1); rectCells(89, 28, 90, 49, 1);
+  rectCells(17, 53, 18, 75, 1); rectCells(69, 53, 70, 75, 1);
+  for (let y = 56; y < 74; y++) for (let x = 24; x < 54; x++) {
+    const v = ((x - 38.5) / 14) ** 2 + ((y - 64.5) / 8) ** 2; if (v <= 1) grid[y * BW + x] = 3;
+  }
+  rectCells(78, 56, 94, 66, 4);                // vegetable field
+  const P = (id, x, y) => items.push({id, x, y, uid: uid++});
+  P("bakery", 80, 200); P("library", 240, 200); P("post", 400, 200); P("forge", 556, 201); P("greenhouse", 700, 200);
+  P("blue", 88, 398); P("town", 256, 396); P("starter", 622, 398); P("farm", 718, 398);
+  P("stall", 364, 290); P("notice", 420, 288); P("well", 400, 360); P("lamp", 336, 392); P("lamp", 446, 392);
+  P("bench", 404, 396); P("planters", 344, 330); P("barrels", 456, 320); P("cart", 300, 222); P("trough", 640, 214);
+  P("stone", 70, 600); P("aframe", 470, 600); P("cabin", 590, 598); P("gardener", 700, 590);
+  P("hay", 744, 530); P("fence", 640, 470); P("shed", 520, 470); P("stump", 230, 470); P("logs", 254, 474);
+  for (const [x, y, k] of [[20, 34, 6], [60, 24, 7], [120, 36, 1], [170, 26, 6], [324, 34, 2], [480, 30, 7], [512, 42, 3],
+                           [640, 32, 4], [780, 40, 6], [748, 26, 1], [170, 376, 2], [314, 386, 3], [530, 380, 4],
+                           [14, 470, 7], [180, 460, 0], [140, 600, 6], [440, 470, 4], [760, 470, 5], [400, 600, 1],
+                           [16, 560, 3], [756, 608, 6]])
+    P("tree" + k, x, y);
+  P("bush2", 150, 404); P("bush1", 520, 400); P("flowers", 300, 440); P("rocks", 196, 520); P("mush", 110, 470);
+  P("bush3", 460, 560); P("flowers", 360, 600);
+  P("rowboat", 300, 524); P("dock", 352, 466); P("scarecrow", 660, 486); P("pumpkins", 728, 470); P("campfire", 120, 520);
+  renderGround(); renderFace(); save();
+}
+
+// ------------------------------------------------------------------ boot
+atlas.onload = () => {
+  const c = document.createElement("canvas"); c.width = atlas.width; c.height = atlas.height;
+  const x = c.getContext("2d"); x.drawImage(atlas, 0, 0);
+  alphaData = x.getImageData(0, 0, c.width, c.height).data;
+  let loaded = false;
+  try {
+    const s = JSON.parse(localStorage.getItem("tinyTownDiorama") || "null");
+    if (s && s.g && s.g.length === BW * BH) {
+      grid = Uint8Array.from(s.g); items = s.i.filter(o => byId[o.id]); loaded = true;
+      uid = items.reduce((a, b) => Math.max(a, b.uid || 0), 0) + 1;
+    }
+  } catch (e) {}
+  if (!loaded || new URLSearchParams(location.search).has("demo")) demo();
+  const tq = new URLSearchParams(location.search).get("t"); if (tq) timeOfDay = +tq % 3;
+  renderGround(); renderFace(); save();
+  resize(); fit(); buildTabs(); buildGrid(); setHint();
+  requestAnimationFrame(frame);
+};
+new ResizeObserver(() => { resize(); fit(); }).observe(view);
+</script>
+</body>
+</html>
