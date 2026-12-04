@@ -104,6 +104,7 @@
       <button id="bNew" title="Start over with an empty board">New</button>
       <button id="bDemo" title="Load the sample town">Sample</button>
       <button id="bExport" title="Save the board as a PNG">Export PNG</button>
+      <button id="bInstall" title="Install Tiny Town Diorama">Install</button>
     </div>
     <div id="hint"></div>
   </div>
@@ -747,6 +748,45 @@ new ResizeObserver(() => { resize(); fit(); }).observe(view);
 <script>
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js"));
+}
+
+let deferredInstallPrompt = null;
+const installButton = document.getElementById("bInstall");
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = window.matchMedia("(display-mode: standalone)").matches ||
+  window.navigator.standalone === true;
+
+function showInstallHelp() {
+  if (isIos) {
+    alert("To install Tiny Town Diorama on iPhone or iPad:\n\n" +
+      "1. Open this site in Safari.\n" +
+      "2. Tap Share.\n" +
+      "3. Choose Add to Home Screen.");
+  } else {
+    alert("Use your browser menu and choose Install app or Add to Home screen.");
+  }
+}
+
+if (isStandalone) {
+  installButton.hidden = true;
+} else {
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+  });
+  installButton.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) {
+      showInstallHelp();
+      return;
+    }
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    installButton.hidden = true;
+  });
 }
 </script>
 </body>

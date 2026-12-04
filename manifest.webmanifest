@@ -2,6 +2,7 @@
   "name": "Tiny Town Diorama",
   "short_name": "Tiny Town",
   "description": "Build a little pixel-art town diorama.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

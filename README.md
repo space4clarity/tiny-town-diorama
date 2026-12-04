@@ -19,6 +19,10 @@ dusk and night.
 It then opens full-screen like an app and works offline. Your board is saved on
 the device automatically.
 
+The game also includes an **Install** button. On Android/Chrome it opens the
+browser's install prompt. On iPhone/iPad, open the site in Safari, tap **Share**,
+then choose **Add to Home Screen**.
+
 ## Controls
 
 | Action | Touch | Mouse |
