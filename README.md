@@ -36,6 +36,7 @@ then choose **Add to Home Screen**.
 | Add villagers / animals | **People** tab, then tap where they should start | click |
 | Random villagers | **People** tab → **Random villager** (the die): every tap adds a new person with their own look and name | same |
 | Who's that? | tap a villager or pet to see their name and home | click |
+| Who's on the train? | tap a carriage. The train stops at stations, where villagers get on and off | click |
 | Remove a villager / animal | **Eraser**, tap them | right-click |
 | Draw fences / walls / hedges | **Fences** tab, pick a style, drag (joins are automatic) | same |
 | Make a gate | **Fences** tab → **Gate**, tap a fence (tap again to close) | same |

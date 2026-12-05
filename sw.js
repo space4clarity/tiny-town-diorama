@@ -1,6 +1,6 @@
 // Offline cache for Tiny Town Diorama. The cache name changes whenever the
 // art changes, so a rebuilt game replaces the old one on the next visit.
-const CACHE = "tiny-town-0f37dcb1";
+const CACHE = "tiny-town-25e676ac";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png",
                "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 self.addEventListener("install", e => {
