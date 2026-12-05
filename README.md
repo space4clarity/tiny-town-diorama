@@ -28,12 +28,14 @@ then choose **Add to Home Screen**.
 | Action | Touch | Mouse |
 | --- | --- | --- |
 | Place a piece | pick it in the palette, then tap the board (drag before lifting to aim) | click |
-| Move a piece | drag it | drag |
+| Move a piece | tap it to select it (outlined), then drag it. Dragging a piece that isn't selected just pans the view | drag |
 | Remove | tap it, then **Delete** (or use **Eraser**) | right-click / Delete key |
-| Pan | drag empty ground | drag empty ground / middle-drag |
+| Pan | drag anywhere (over pieces too, unless the piece is selected) | drag empty ground / middle-drag |
 | Zoom | pinch | scroll wheel |
 | Paint ground | **Ground** tab, pick a brush, drag | same |
 | Add villagers / animals | **People** tab, then tap where they should start | click |
+| Random villagers | **People** tab → **Random villager** (the die): every tap adds a new person with their own look and name | same |
+| Who's that? | tap a villager or pet to see their name and home | click |
 | Remove a villager / animal | **Eraser**, tap them | right-click |
 | Draw fences / walls / hedges | **Fences** tab, pick a style, drag (joins are automatic) | same |
 | Make a gate | **Fences** tab → **Gate**, tap a fence (tap again to close) | same |
@@ -67,7 +69,8 @@ cycles spring/summer/autumn/winter, **Weather** (or **W**) cycles auto/clear/rai
 (or **P**) hides/shows villagers and animals, and
 **⋯ → Export picture (PNG)** saves or shares a picture of your diorama.
 
-Placing a house usually brings a villager who lives there; a chicken coop
+Placing a house usually brings a villager who lives there (most often a random
+newcomer with their own name); a chicken coop
 brings two chickens. Villagers stroll the paths, pop into buildings, and go
 home at night (a few stay out with lanterns). Ducks need water to swim on.
 
