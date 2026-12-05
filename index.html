@@ -50,6 +50,7 @@
   #app { height: 100dvh; }
   #bDel { display: none; background: #b8443c; color: #fff; }
   #bDel.show { display: inline-block; }
+  #bInstall { background: var(--acc); color: #2a1a08; font-weight: 600; }
   #bPal { display: none; }
   @media (max-width: 820px) {
     #app { flex-direction: column; }
@@ -94,6 +95,7 @@
     <div class="bar">
       <button id="bUndo" title="Ctrl+Z">Undo</button>
       <button id="bRedo" title="Ctrl+Y">Redo</button>
+      <button id="bInstall" title="Install Tiny Town Diorama">Install app</button>
       <button id="bTime" title="N">Day</button>
       <button id="bGrid" title="G">Grid</button>
       <button id="bFit" title="F">Fit</button>
@@ -104,7 +106,6 @@
       <button id="bNew" title="Start over with an empty board">New</button>
       <button id="bDemo" title="Load the sample town">Sample</button>
       <button id="bExport" title="Save the board as a PNG">Export PNG</button>
-      <button id="bInstall" title="Install Tiny Town Diorama">Install</button>
     </div>
     <div id="hint"></div>
   </div>
