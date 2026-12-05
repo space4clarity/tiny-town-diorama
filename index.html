@@ -799,9 +799,20 @@ function loadState(o) {
 }
 const snapshot = () => JSON.stringify(serialize());
 function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 120) undoStack.shift(); redoStack.length = 0; }
+// Undo / redo: load the snapshot, then clear everything transient that
+// pointed into the old town (selection, hover, a drag or brush stroke in
+// progress, the train, open menus) and refit the view if the board size
+// changed, so you never end up looking at empty space.
 function restore(s) {
-  loadState(JSON.parse(s));
-  selected = null; renderGround(); renderFace(); save();
+  const w0 = BW, h0 = BH;
+  if (!loadState(JSON.parse(s))) return;
+  selected = null; hover = null; train = null; heightLock = null; painting = false;
+  if (gesture && gesture.type !== "pinch" && gesture.type !== "pan") { clearTimeout(gesture.lp); gesture = null; }
+  fenceLast = null; cropLast = -1;
+  closeRadial(); hideInfo(); updateDel();
+  applySeason(season);                       // repaints the ground and updates the Season button
+  renderFace(); save();
+  if (BW !== w0 || BH !== h0) fit();
 }
 function undo() { if (!undoStack.length) return; redoStack.push(snapshot()); restore(undoStack.pop()); }
 function redo() { if (!redoStack.length) return; undoStack.push(snapshot()); restore(redoStack.pop()); }
@@ -1724,8 +1735,8 @@ function spawnTrain() {
   const m = trackMask(cx, cy), dirs = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]].filter(d => m & d[2]);
   const d = dirs.length ? dirs[(Math.random() * dirs.length) | 0] : [1, 0];
   const p = [cx * CELL + 4, cy * CELL + 4];
-  // a short line gets a shorter train: engine only, + 1 carriage from 24 track cells, + 2 from 48
-  train = {cx, cy, dx: d[0], dy: d[1], prog: 0, trail: [p.slice()], puff: 0, frame: 0, dist: 0, n: cells.length >= 48 ? 3 : cells.length >= 24 ? 2 : 1};
+  train = {cx, cy, dx: d[0], dy: d[1], prog: 0, trail: [p.slice()], puff: 0, frame: 0, dist: 0};
+  for (let k = 0; k < CAR_GAP[CAR_GAP.length - 1] + 30; k++) trainMove(1);   // appear with the carriages already strung out behind
 }
 function nextTrackDir(t) {
   const h = hAt(t.cx, t.cy), T = (x, y) => cellAt(x, y) === 7 && hAt(x, y) === h;
@@ -1736,7 +1747,18 @@ function nextTrackDir(t) {
 systems.push({update(dt) {
   if (!TRAIN) return;
   if (!train || grid[train.cy * BW + train.cx] !== 7) { if (Math.random() < 0.05 || train) spawnTrain(); if (!train) return; }
-  train.prog += TRAIN_SPEED * dt; train.dist += TRAIN_SPEED * dt;
+  trainMove(TRAIN_SPEED * dt);
+  train.puff += dt;
+  if (train.puff > 0.28 && season !== "winter" || train.puff > 0.5) {
+    train.puff = 0;
+    const [ex, ey] = train.trail[train.trail.length - 1], eng = trainCars()[0];
+    const co = {l: [-37, -58], r: [37, -58], d: [0, -61], u: [0, -61]}[eng ? eng.dir : "l"];   // chimney top
+    smoke.push({x: ex + co[0] + (Math.random() - 0.5) * 2, y: ey + co[1] - liftAtPos(ex, ey), age: 0, life: 1.6 + Math.random(), ph: Math.random() * 6.28, base: ey});
+  }
+}});
+// Move the engine d px along the track, leaving the trail the cars follow.
+function trainMove(d) {
+  train.prog += d; train.dist += d;
   while (train.prog >= CELL) {
     train.prog -= CELL;
     const [dx, dy] = nextTrackDir(train);
@@ -1750,18 +1772,11 @@ systems.push({update(dt) {
   const x = train.cx * CELL + 4 + ndx * CELL * f, y = train.cy * CELL + 4 + ndy * CELL * f;
   const last = train.trail[train.trail.length - 1];
   if (Math.hypot(x - last[0], y - last[1]) >= 1) { train.trail.push([x, y]); if (train.trail.length > 320) train.trail.shift(); }
-  train.puff += dt;
-  if (train.puff > 0.28 && season !== "winter" || train.puff > 0.5) {
-    train.puff = 0;
-    const [ex, ey] = train.trail[train.trail.length - 1], eng = trainCars()[0];
-    const co = {l: [-37, -58], r: [37, -58], d: [0, -61], u: [0, -61]}[eng ? eng.dir : "l"];   // chimney top
-    smoke.push({x: ex + co[0] + (Math.random() - 0.5) * 2, y: ey + co[1] - liftAtPos(ex, ey), age: 0, life: 1.6 + Math.random(), ph: Math.random() * 6.28, base: ey});
-  }
-}});
+}
 function trainCars() {                                       // [{part, x, y, dir}] engine first
   if (!train || !TRAIN) return [];
   const tr = train.trail, out = [];
-  for (let k = 0; k < (train.n || CAR_GAP.length); k++) {
+  for (let k = 0; k < CAR_GAP.length; k++) {               // engine + 2 carriages, always; they follow the engine's own trail
     let need = CAR_GAP[k], j = tr.length - 1, px_ = tr[j][0], py_ = tr[j][1];
     while (need > 0 && j > 0) {
       const d = Math.hypot(tr[j][0] - tr[j - 1][0], tr[j][1] - tr[j - 1][1]);
@@ -2159,13 +2174,16 @@ function drawScene(c, t, forExport) {
 }
 
 let lastT = 0, running = true;
+// The loop always schedules the next frame first, so one bad frame can
+// never freeze the screen; an error is reported once to the console.
+let frameErr = 0;
 function frame(t) {
   if (!running) return;
+  requestAnimationFrame(frame);
   const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0;
   lastT = t; nowT = t;
-  update(dt, t);
-  draw(t);
-  requestAnimationFrame(frame);
+  try { update(dt, t); draw(t); }
+  catch (e) { if (frameErr++ < 3) console.error("frame error", e); }
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { running = false; save(); }
@@ -2177,6 +2195,7 @@ function draw(t) {
   const bg = ctx.createLinearGradient(0, 0, 0, H);
   bg.addColorStop(0, sky[0]); bg.addColorStop(1, sky[1]);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; ctx.filter = "none";   // nothing left over can blank a frame
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = false;
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
@@ -2375,6 +2394,7 @@ function showInfo(it) {
 function hideInfo() { document.getElementById("infoBox").style.display = "none"; }
 const radialEl = document.getElementById("radial");
 function openRadial(it, cx, cy) {
+  if (!it || !byId[it.id]) return;
   hideInfo();
   radialEl.innerHTML = "";
   const R = 64, x = Math.max(R + 34, Math.min(innerWidth - R - 34, cx)), y = Math.max(R + 34, Math.min(innerHeight - R - 34, cy));
@@ -2844,16 +2864,23 @@ function buildTabs() {
 function swatch(type) {
   const c = document.createElement("canvas"); c.width = 36; c.height = 20; c.className = "swatch";
   const x = c.getContext("2d"), im = x.createImageData(36, 20);
-  const save_ = grid; grid = new Uint8Array(BW * BH).fill(type === 7 ? 0 : type);
-  if (type === 7) grid.fill(7, 4 * BW, 5 * BW);                       // rail: one straight line through grass
-  for (let y = 0; y < 20; y++) for (let xx = 0; xx < 36; xx++) {
-    const col = pixelColor(xx + 24, y + 24), o = (y * 36 + xx) * 4;
-    im.data[o] = col[0]; im.data[o+1] = col[1]; im.data[o+2] = col[2]; im.data[o+3] = 255;
+  if (type !== VOID) {
+    // pixelColor reads the board's grid, so paint a sample into a temporary
+    // grid; always put the real one back (an error here once left the whole
+    // board as void, which drew as a blank screen)
+    const save_ = grid, hs_ = heights;
+    try {
+      grid = new Uint8Array(BW * BH).fill(type === 7 ? 0 : type); heights = new Uint8Array(BW * BH);
+      if (type === 7) grid.fill(7, 4 * BW, 5 * BW);                   // rail: one straight line through grass
+      for (let y = 0; y < 20; y++) for (let xx = 0; xx < 36; xx++) {
+        const col = pixelColor(xx + 24, y + 24) || [0, 0, 0], o = (y * 36 + xx) * 4;
+        im.data[o] = col[0]; im.data[o+1] = col[1]; im.data[o+2] = col[2]; im.data[o+3] = 255;
+      }
+    } finally { grid = save_; heights = hs_; }
+    x.putImageData(im, 0, 0);
   }
-  grid = save_;
-  x.putImageData(im, 0, 0);
   if (type === VOID) {                                               // a cut-away corner with its cliff face
-    x.clearRect(0, 0, 36, 20); x.fillStyle = "#1c1a24"; x.fillRect(0, 0, 36, 20);
+    x.fillStyle = "#1c1a24"; x.fillRect(0, 0, 36, 20);
     x.fillStyle = "#4e803e"; x.fillRect(0, 0, 36, 6); x.fillStyle = "#3e6c36"; x.fillRect(0, 6, 36, 1);
     x.fillStyle = "#7a5636"; x.fillRect(0, 7, 36, 5); x.fillStyle = "#64402a"; x.fillRect(0, 9, 36, 1);
     x.fillStyle = "#a06a3e"; x.fillRect(0, 12, 36, 2); x.fillStyle = "#5c3a22"; x.fillRect(0, 14, 36, 2);
