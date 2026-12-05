@@ -42,12 +42,30 @@ then choose **Add to Home Screen**.
 | Bridges, pier, lighthouse | **Water** tab; bridges snap across a river up to 4 cells wide | same |
 | Town square pieces | **Square** tab: clock tower (its hands follow the time of day), bandstand, noticeboard, fountain, five stalls | same |
 | Bunting | place two **Lamp Posts** up to ~8 m apart; flags string between them automatically | same |
+| Plant crops | **Farm** tab → **Plant Wheat / Cabbage / Carrots / Sunflowers**, drag over **Tilled soil** | same |
+| Grow / harvest | tap a crop to grow it a stage; tap a ripe crop to harvest (crops also grow on their own, one stage every 90 s) | click |
+| Rail track and train | **Ground** tab → **Rail track**, drag a line or loop; it joins up by itself, and a little steam train appears once there are 4+ track cells | same |
+| New buildings | **Buildings** tab: school, museum, train station (clock follows the time of day), cafe, ice-cream kiosk, castle tower, ruins, treehouse | same |
+| Save / open towns | **Towns** (or **T**): name the town and **Save**; each slot shows a thumbnail with **Open**, **Save here** and **Delete** | same |
+| Move a town to another device | **Towns → Export .town** (share menu on phones, download on desktop), then **Import** on the other device | same |
+| Share a link | **Towns → Share link** copies a link with the whole town inside it; opening it loads a copy (Undo goes back) | same |
+| Piece menu | press and hold a piece: **Flip**, **Copy**, **Info**, **Delete** | hold the mouse button on it |
+| Copy a piece | piece menu → **Copy** | **Ctrl+D** |
+| Find a piece | type in the **Search** box; **Recent** tab lists the last 8 things placed | same |
+| Photo mode | **⋯ → Photo mode**; tap **✕ Exit photo mode** to leave | **H** / Esc |
+| New board | **New**: pick Small / Medium / Large and Rectangle / Island (Undo brings the old town back) | same |
+| Sculpt the board's shape | **Ground** tab → **Void (cut away)** removes land (edges get cliff faces); paint any ground back to fill in | same |
+| Raise / lower ground | **Ground** or **Terrain** tab → **Raise ground** / **Lower ground**, drag (up to 2 levels; each stroke makes a flat plateau or terrace) | same |
+| Stairs, ramps, cave | **Terrain** tab; put stairs or a ramp at the foot of a cliff so villagers can climb (2-level pieces for 2-level cliffs) | same |
+| Goals mode | **⋯ → Goals mode**: villagers ask for things one at a time (the card under the toolbar; tap it to fold it), and finishing a goal unlocks more pieces, villagers, animals or the seasons. Turn it off for the full sandbox | same |
+| Sound on / off | speaker button in the toolbar (sound starts after your first tap) | **M** |
+| Export a picture, reduce motion, vibration, grid, tips | **⋯** menu | same (G = grid, F = fit) |
 | Flip a piece | tap it, then **Flip** (shown when the piece can flip) | **R** |
 
 **Palette** hides/shows the piece tray, **Day** cycles day/dusk/night, **Season** (or **S**)
 cycles spring/summer/autumn/winter, **Weather** (or **W**) cycles auto/clear/rain/snow/fog, **People**
 (or **P**) hides/shows villagers and animals, and
-**Export PNG** saves or shares a picture of your diorama.
+**⋯ → Export picture (PNG)** saves or shares a picture of your diorama.
 
 Placing a house usually brings a villager who lives there; a chicken coop
 brings two chickens. Villagers stroll the paths, pop into buildings, and go
